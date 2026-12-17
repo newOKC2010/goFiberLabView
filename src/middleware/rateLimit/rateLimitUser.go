@@ -19,8 +19,8 @@ var limitsLock sync.RWMutex
 // RateLimitByUser - rate limit ตาม user ID
 func RateLimitByUsers(maxRequests int, duration time.Duration) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		userER := c.Locals("user_view_lab").(*middleware.UserViewLabInfo)
-		if userER == nil {
+		userER, ok := c.Locals("user_view_lab").(*middleware.UserViewLabInfo)
+		if !ok || userER == nil {
 			return c.Status(401).JSON(fiber.Map{"success": false, "message": "ไม่พบข้อมูล user"})
 		}
 

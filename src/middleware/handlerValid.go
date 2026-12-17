@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -10,44 +12,26 @@ import (
 )
 
 func extractToken(c *fiber.Ctx) string {
-	auth := c.Get("Authorization")
-	if len(auth) > 7 && strings.HasPrefix(auth, "Bearer ") {
+	if auth := c.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
 		return auth[7:]
 	}
 	return ""
 }
 
 func validateJWT(token string) (*JWTdecode, error) {
-	parsedToken, err := jwt.ParseWithClaims(token, &JWTdecode{}, func(t *jwt.Token) (interface{}, error) {
+	claims := &JWTdecode{}
+	_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
 		return []byte(loadEnv.LoadJWT().Secret), nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
-	claims, ok := parsedToken.Claims.(*JWTdecode)
-	if !ok || !parsedToken.Valid {
-		return nil, err
-	}
-
 	return claims, nil
 }
 
-func checkRole(usersRole string, allowedRoles []string) string {
-	if len(allowedRoles) == 0 {
-		return ""
-	}
-
-	for _, role := range allowedRoles {
-		if role == usersRole {
-			return ""
-		}
-	}
-
-	if len(allowedRoles) == 1 {
-		return "ไม่มีสิทธิ์เข้าถึง เฉพาะ " + allowedRoles[0] + " เท่านั้น"
-	} else {
-		return "ไม่มีสิทธิ์เข้าถึง เฉพาะ " + strings.Join(allowedRoles, ", ") + " เท่านั้น"
-	}
+func roleAllowed(userRole string, allowedRoles []string) bool {
+	return len(allowedRoles) == 0 || slices.Contains(allowedRoles, userRole)
 }

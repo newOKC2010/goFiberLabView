@@ -10,12 +10,6 @@ type UserViewLabInfo struct {
 	Status bool   `db:"status" json:"-"`
 }
 
-type Response struct {
-	Success bool             `json:"success"`
-	Message string           `json:"message"`
-	User    *UserViewLabInfo `json:"user"`
-}
-
 type JWTdecode struct {
 	UserViewLabID int64  `json:"user_view_lab_id"`
 	Email         string `json:"email"`

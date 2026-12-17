@@ -11,7 +11,7 @@ import (
 
 func SetupLabRoutes(app fiber.Router, db *sql.DB) {
 	prefix := app.Group("/lab",
-		middleware.AuthGuards(db, []string{"user", "admin", "super_admin"}),
+		middleware.AuthGuards(db, "user", "admin", "super_admin"),
 	)
 
 	prefix.Post("/results", resultLab.GetLabResults)

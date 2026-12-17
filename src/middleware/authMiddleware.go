@@ -2,54 +2,71 @@ package middleware
 
 import (
 	"database/sql"
+	"log"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
 
-func AuthGuards(db *sql.DB, allowedRoles []string) fiber.Handler {
+// AuthGuards ตรวจ JWT + token ใน DB + status + role
+// ไม่ส่ง allowedRoles = ผ่านทุก role ที่ login แล้ว
+func AuthGuards(db *sql.DB, allowedRoles ...string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		auth := authVerify(c, db, allowedRoles)
-		if !auth.Success {
-			code := fiber.StatusUnauthorized
-			if strings.Contains(auth.Message, "ไม่มีสิทธิ์") {
-				code = fiber.StatusForbidden
-			}
-			return c.Status(code).JSON(fiber.Map{"success": false, "message": auth.Message})
+		user, status, msg := authVerify(c, db, allowedRoles)
+		if status != fiber.StatusOK {
+			return c.Status(status).JSON(fiber.Map{"success": false, "message": msg})
 		}
-		c.Locals("user_view_lab", auth.User)
+		c.Locals("user_view_lab", user)
 		return c.Next()
 	}
 }
 
-func authVerify(c *fiber.Ctx, db *sql.DB, allowedRoles []string) Response {
+func authVerify(c *fiber.Ctx, db *sql.DB, allowedRoles []string) (*UserViewLabInfo, int, string) {
 	token := extractToken(c)
 	if token == "" {
-		return Response{Success: false, Message: "ไม่พบ token"}
+		return nil, fiber.StatusUnauthorized, "ไม่พบ token"
 	}
 
 	claims, err := validateJWT(token)
 	if err != nil {
-		return Response{Success: false, Message: "token ไม่ถูกต้องหรือหมดอายุ"}
+		return nil, fiber.StatusUnauthorized, "token ไม่ถูกต้องหรือหมดอายุ"
 	}
 
-	if err := VerifyToken(db, claims.UserViewLabID, token); err != nil {
-		return Response{Success: false, Message: "token หมดอายุหรือไม่ถูกต้อง"}
+	if !verifyToken(db, claims.UserViewLabID, token) {
+		return nil, fiber.StatusUnauthorized, "token หมดอายุหรือไม่ถูกต้อง"
 	}
 
-	user, err := GetUserByID(db, claims.UserViewLabID)
+	user, err := getUserByID(db, claims.UserViewLabID)
 	if err != nil {
-		return Response{Success: false, Message: "ไม่พบผู้ใช้งาน"}
+		return nil, fiber.StatusUnauthorized, "ไม่พบผู้ใช้งาน"
 	}
-
 	if !user.Status {
-		return Response{Success: false, Message: "บัญชีผู้ใช้ถูกระงับ"}
+		return nil, fiber.StatusForbidden, "บัญชีผู้ใช้ถูกระงับ"
 	}
-
-	errMsg := checkRole(user.Role, allowedRoles)
-	if errMsg != "" {
-		return Response{Success: false, Message: errMsg}
+	if !roleAllowed(user.Role, allowedRoles) {
+		return nil, fiber.StatusForbidden, "ไม่มีสิทธิ์เข้าถึง เฉพาะ " + strings.Join(allowedRoles, ", ") + " เท่านั้น"
 	}
+	return user, fiber.StatusOK, ""
+}
 
-	return Response{Success: true, User: user}
+func verifyToken(db *sql.DB, userID int64, token string) bool {
+	var exists bool
+	err := db.QueryRow(
+		`SELECT EXISTS(SELECT 1 FROM tokens_view_lab
+		 WHERE user_view_lab_id = $1 AND token = $2 AND expires_at > $3)`,
+		userID, token, time.Now(),
+	).Scan(&exists)
+	if err != nil {
+		log.Printf("verifyToken userID=%d: %v", userID, err)
+	}
+	return err == nil && exists
+}
+
+func getUserByID(db *sql.DB, userID int64) (*UserViewLabInfo, error) {
+	user := &UserViewLabInfo{}
+	err := db.QueryRow(
+		`SELECT id, cid, email, role, status FROM user_view_lab WHERE id = $1`, userID,
+	).Scan(&user.ID, &user.CID, &user.Email, &user.Role, &user.Status)
+	return user, err
 }

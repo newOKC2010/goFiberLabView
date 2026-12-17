@@ -11,7 +11,7 @@ import (
 
 func SetupUserRoutes(app fiber.Router, db *sql.DB) {
 	prefix := app.Group("/users",
-		middleware.AuthGuards(db, []string{"admin", "super_admin"}),
+		middleware.AuthGuards(db, "admin", "super_admin"),
 	)
 
 	prefix.Get("/", manageUser.GetUsers)
